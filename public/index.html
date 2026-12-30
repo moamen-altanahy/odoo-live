@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Odoo live figures</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: #0d1117; color: #e6edf3; }
+  header { padding: 28px 22px 8px; max-width: 1080px; margin: 0 auto; }
+  h1 { font-size: 22px; margin: 0 0 6px; font-weight: 600; }
+  .sub { color: #8b949e; font-size: 14px; line-height: 1.6; max-width: 70ch; }
+  .sub strong { color: #e6edf3; font-weight: 600; }
+  main { max-width: 1080px; margin: 0 auto; padding: 18px 22px 60px; }
+  .cards { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
+  .card { background: #161b22; border: 1px solid #21262d; border-radius: 12px; padding: 18px; }
+  .label { color: #8b949e; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; }
+  .value { font-size: 30px; font-weight: 650; margin: 8px 0 4px; font-variant-numeric: tabular-nums; }
+  .note { color: #8b949e; font-size: 13px; line-height: 1.5; }
+  .status { margin-top: 18px; padding: 14px 16px; border-radius: 10px; font-size: 14px; line-height: 1.55; }
+  .ok { background: #0f2419; border: 1px solid #1f6f43; }
+  .bad { background: #2d1214; border: 1px solid #7d2b32; }
+  .ar { direction: rtl; text-align: right; margin-top: 26px; color: #8b949e; font-size: 14px; line-height: 1.8; }
+  footer { max-width: 1080px; margin: 0 auto; padding: 0 22px 40px; color: #6e7681; font-size: 12px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }
+  td, th { text-align: left; padding: 6px 8px; border-bottom: 1px solid #21262d; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Odoo live figures</h1>
+  <p class="sub">This page reads a <strong>running Odoo 18 instance</strong> over its JSON-RPC API every time you load it: posted customer invoices, posted journal items, open receivables and reorder points. Nothing here is sample data. If Odoo is not reachable, the page says so and shows no numbers.</p>
+</header>
+<main>
+  <div id="status" class="status">Reading Odoo…</div>
+  <div id="cards" class="cards" hidden></div>
+  <div id="stock"></div>
+  <p class="ar">الصفحة دي بتقرأ نسخة Odoo 18 شغالة فعلاً وقت التحميل، ومفيش فيها أي أرقام مزروعة. لو Odoo مش متاح، الصفحة بتقول كده وبتعرض أرقام فاضية.</p>
+</main>
+<footer id="foot"></footer>
+<script>
+const money = (n) => new Intl.NumberFormat("en-EG", { maximumFractionDigits: 0 }).format(n) + " EGP";
+const pct = (n) => n.toFixed(1) + "%";
+
+async function load(period = "90d") {
+  const status = document.getElementById("status");
+  const cards = document.getElementById("cards");
+  const stock = document.getElementById("stock");
+  const foot = document.getElementById("foot");
+  try {
+    const res = await fetch(`/api/figures?period=${period}`);
+    const data = await res.json();
+    if (!res.ok || data.live === false) throw new Error(data.error || `HTTP ${res.status}`);
+    status.className = "status ok";
+    status.textContent = `Live from ${data.odoo_url} · Odoo ${data.odoo_version} · read ${new Date(data.read_at).toLocaleString()} · period ${data.period}`;
+    cards.hidden = false;
+    cards.innerHTML = `
+      <div class="card"><div class="label">Profit margin</div><div class="value">${pct(data.profit.margin_percent)}</div>
+        <div class="note">${money(data.profit.profit)} profit on ${money(data.profit.revenue)} revenue</div></div>
+      <div class="card"><div class="label">Overdue receivables</div><div class="value">${money(data.overdue.total)}</div>
+        <div class="note">${data.overdue.invoices} open invoice${data.overdue.invoices === 1 ? "" : "s"} past due${data.overdue.largest ? ` · largest ${data.overdue.largest.partner} ${money(data.overdue.largest.amount)}` : ""}</div></div>
+      <div class="card"><div class="label">Sales this period</div><div class="value">${money(data.sales.total)}</div>
+        <div class="note">${data.sales.invoices} posted invoice${data.sales.invoices === 1 ? "" : "s"} between ${data.from} and ${data.to}</div></div>`;
+    stock.innerHTML = data.stock.below_reorder
+      ? `<div class="card" style="margin-top:14px"><div class="label">Stock below reorder</div>
+           <div class="value">${data.stock.below_reorder}</div>
+           <table><tr><th>Product</th><th>On hand</th><th>Reorder</th></tr>
+           ${data.stock.items.map(i => `<tr><td>${i.product}</td><td>${i.on_hand}</td><td>${i.reorder}</td></tr>`).join("")}</table></div>`
+      : `<p class="note" style="margin-top:14px">No product is below its reorder point right now.</p>`;
+    foot.textContent = `Source: account.move, account.move.line, stock.warehouse.orderpoint on ${data.odoo_url}. Read-only.`;
+  } catch (error) {
+    cards.hidden = true;
+    stock.innerHTML = "";
+    status.className = "status bad";
+    status.textContent = `Odoo is not reachable right now: ${error.message}. This page will not invent numbers — reload when the instance is back.`;
+    foot.textContent = "";
+  }
+}
+load(new URLSearchParams(location.search).get("period") || "90d");
+</script>
+</body>
+</html>
