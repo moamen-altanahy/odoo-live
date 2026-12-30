@@ -1,0 +1,9 @@
+{
+  "name": "odoo-live",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A page that reads a live Odoo 18 instance and says so",
+  "scripts": { "dev": "node test/serve.mjs" },
+  "engines": { "node": ">=18" }
+}
